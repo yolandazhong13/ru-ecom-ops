@@ -88,10 +88,20 @@ jobs:
         with:
           version: 'v1.27.0'
 
+      - name: Install kind
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.26.0/kind-linux-amd64
+          chmod +x ./kind
+          sudo mv ./kind /usr/local/bin/kind
+
+      - name: Create kind cluster
+        run: |
+          kind create cluster --name ru-ecom-staging --wait 90s
+
       - name: Configure kubectl
         run: |
           mkdir -p $HOME/.kube
-          echo "${{ secrets.KUBECONFIG_STAGING }}" | base64 -d > $HOME/.kube/config
+          kind get kubeconfig --name ru-ecom-staging > $HOME/.kube/config
           chmod 600 $HOME/.kube/config
 
       - name: Create namespace
@@ -158,22 +168,24 @@ jobs:
           curl -f http://localhost:5000/health || exit 1
 
       - name: Notify Slack (success)
-        if: success()
+        if: success() && env.SLACK_WEBHOOK_URL != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
           text: 'Staging deployment successful'
-          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_STAGING }}
           fields: repo,message,commit,author
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_STAGING }}
 
       - name: Notify Slack (failure)
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
           text: 'Staging deployment failed'
-          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_STAGING }}
           fields: repo,message,commit,author
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_STAGING }}
 
   # Job 4: Deploy to production
   deploy-production:
@@ -194,10 +206,20 @@ jobs:
         with:
           version: 'v1.27.0'
 
+      - name: Install kind
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.26.0/kind-linux-amd64
+          chmod +x ./kind
+          sudo mv ./kind /usr/local/bin/kind
+
+      - name: Create kind cluster
+        run: |
+          kind create cluster --name ru-ecom-prod --wait 90s
+
       - name: Configure kubectl
         run: |
           mkdir -p $HOME/.kube
-          echo "${{ secrets.KUBECONFIG_PRODUCTION }}" | base64 -d > $HOME/.kube/config
+          kind get kubeconfig --name ru-ecom-prod > $HOME/.kube/config
           chmod 600 $HOME/.kube/config
 
       - name: Create namespace
@@ -266,22 +288,24 @@ jobs:
           curl -f http://localhost:5000/metrics || exit 1
 
       - name: Notify Slack (success)
-        if: success()
+        if: success() && env.SLACK_WEBHOOK_URL != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
           text: 'Production deployment successful - ${{ github.sha }}'
-          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_PRODUCTION }}
           fields: repo,message,commit,author
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_PRODUCTION }}
 
       - name: Notify Slack (failure)
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
           text: 'Production deployment failed - ${{ github.sha }}'
-          webhook_url: ${{ secrets.SLACK_WEBHOOK_URL_PRODUCTION }}
           fields: repo,message,commit,author
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_PRODUCTION }}
 
       - name: Rollback on failure
         if: failure()
