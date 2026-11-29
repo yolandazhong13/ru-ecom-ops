@@ -161,10 +161,6 @@ jobs:
 
       - name: Run smoke tests
         run: |
-          kubectl wait --for=condition=ready pod \
-            -l app=ru-ecom-ops \
-            -n ru-ecom-ops \
-            --timeout=300s
           kubectl port-forward -n ru-ecom-ops svc/ru-ecom-ops-app 5000:5000 &
           sleep 5
           curl -f http://localhost:5000/health || exit 1
@@ -282,16 +278,8 @@ jobs:
 
       - name: Run health checks
         run: |
-          # Wait for service to be ready
-          kubectl wait --for=condition=ready pod \
-            -l app=ru-ecom-ops \
-            -n ru-ecom-ops \
-            --timeout=300s
-
-          # Port forward to service
           kubectl port-forward -n ru-ecom-ops svc/ru-ecom-ops-app 5000:5000 &
-          sleep 3
-
+          sleep 5
           # Test health and metrics endpoints
           curl -f http://localhost:5000/health || exit 1
           curl -f http://localhost:5000/api/metrics || exit 1
