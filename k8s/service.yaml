@@ -36,9 +36,6 @@ spec:
   #   clientIP:
   #     timeoutSeconds: 10800
 
-  # Traffic policy
-  trafficPolicy: Cluster
-
   # IP families
   ipFamilies:
     - IPv4

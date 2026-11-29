@@ -141,9 +141,16 @@ jobs:
         run: |
           kubectl apply -f k8s/ -n ru-ecom-ops
 
+      - name: Update deployment image
+        run: |
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}"
+          kubectl set image deployment/ru-ecom-ops-app \
+            app="${IMAGE_TAG}" \
+            -n ru-ecom-ops
+
       - name: Wait for rollout
         run: |
-          kubectl rollout status deployment/ru-ecom-ops \
+          kubectl rollout status deployment/ru-ecom-ops-app \
             -n ru-ecom-ops \
             --timeout=5m
 
@@ -154,17 +161,12 @@ jobs:
 
       - name: Run smoke tests
         run: |
-          # Wait for service to be ready
           kubectl wait --for=condition=ready pod \
             -l app=ru-ecom-ops \
             -n ru-ecom-ops \
             --timeout=300s
-
-          # Port forward to service
           kubectl port-forward -n ru-ecom-ops svc/ru-ecom-ops-app 5000:5000 &
-          sleep 3
-
-          # Test health endpoint
+          sleep 5
           curl -f http://localhost:5000/health || exit 1
 
       - name: Notify Slack (success)
@@ -259,9 +261,16 @@ jobs:
         run: |
           kubectl apply -f k8s/ -n ru-ecom-ops
 
+      - name: Update deployment image
+        run: |
+          IMAGE_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}"
+          kubectl set image deployment/ru-ecom-ops-app \
+            app="${IMAGE_TAG}" \
+            -n ru-ecom-ops
+
       - name: Wait for rollout (5m timeout)
         run: |
-          kubectl rollout status deployment/ru-ecom-ops \
+          kubectl rollout status deployment/ru-ecom-ops-app \
             -n ru-ecom-ops \
             --timeout=5m
 
@@ -285,7 +294,7 @@ jobs:
 
           # Test health and metrics endpoints
           curl -f http://localhost:5000/health || exit 1
-          curl -f http://localhost:5000/metrics || exit 1
+          curl -f http://localhost:5000/api/metrics || exit 1
 
       - name: Notify Slack (success)
         if: success() && env.SLACK_WEBHOOK_URL != ''
@@ -311,8 +320,8 @@ jobs:
         if: failure()
         run: |
           echo "Initiating rollback..."
-          kubectl rollout undo deployment/ru-ecom-ops \
+          kubectl rollout undo deployment/ru-ecom-ops-app \
             -n ru-ecom-ops
-          kubectl rollout status deployment/ru-ecom-ops \
+          kubectl rollout status deployment/ru-ecom-ops-app \
             -n ru-ecom-ops \
             --timeout=5m

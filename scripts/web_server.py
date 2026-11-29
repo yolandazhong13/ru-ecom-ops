@@ -34,7 +34,7 @@ from performance_metrics import PerformanceMetrics
 class WebServer:
     """Flask-based web server for order management."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 5000):
+    def __init__(self, host: str = None, port: int = None):
         """Initialize web server.
 
         Args:
@@ -46,8 +46,9 @@ class WebServer:
 
         self.app = Flask(__name__)
         self.db = DatabaseLayer()
-        self.host = host
-        self.port = port
+        import os
+        self.host = host or os.environ.get("WEB_HOST", "0.0.0.0")
+        self.port = port or int(os.environ.get("WEB_PORT", "5000"))
 
         self._register_routes()
 

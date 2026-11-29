@@ -61,8 +61,8 @@ spec:
       containers:
         - name: app
           # Container image (must be built and pushed to registry)
-          image: ru-ecom-ops:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/yolandazhong13/ru-ecom-ops:latest
+          imagePullPolicy: Always
 
           # Port configuration
           ports:
@@ -178,8 +178,6 @@ spec:
               mountPath: /app/logs
             - name: backups
               mountPath: /backups
-            - name: scripts
-              mountPath: /app/scripts
             - name: outputs
               mountPath: /app/outputs
 
@@ -251,11 +249,6 @@ spec:
           persistentVolumeClaim:
             claimName: ru-ecom-ops-backups-pvc
 
-        - name: scripts
-          configMap:
-            name: ru-ecom-ops-scripts
-            defaultMode: 0755
-
         - name: outputs
           emptyDir:
             sizeLimit: 1Gi
@@ -281,5 +274,5 @@ spec:
       dnsPolicy: ClusterFirst
 
       # Image pull secrets (if using private registry)
-      # imagePullSecrets:
-      #   - name: registry-credentials
+      imagePullSecrets:
+        - name: ghcr-secret
