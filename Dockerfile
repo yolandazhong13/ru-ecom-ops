@@ -36,7 +36,8 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=5000 \
-    LOG_LEVEL=INFO
+    LOG_LEVEL=INFO \
+    OPS_CONSOLE_ALLOW_REMOTE=1
 
 # Copy application
 COPY --chown=appuser:appuser scripts/ /app/scripts/
