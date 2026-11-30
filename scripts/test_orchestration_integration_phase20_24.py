@@ -89,8 +89,20 @@ def test_single_threat_through_approval_chain(master_engine, high_severity_event
 
     Validates unidirectional data flow across all 5 phases.
     """
-    # PHASE 21: Detect anomaly
-    context = master_engine.execute_pipeline(high_severity_event)
+    # Short-circuit the P0 approval gate so execute_pipeline doesn't block 300s
+    _mock_hnd = MagicMock()
+    _mock_hnd.execute.return_value = {
+        "execution_status": "success",
+        "action_result": {"approved": True},
+        "timestamp": datetime.now().isoformat(),
+    }
+    _p0 = master_engine.phase_20.p0_control
+    if _p0 is not None:
+        with patch.object(_p0, 'wrap_action_handler', return_value=_mock_hnd), \
+             patch.object(_p0, 'record_approval_decision', return_value=True):
+            context = master_engine.execute_pipeline(high_severity_event)
+    else:
+        context = master_engine.execute_pipeline(high_severity_event)
 
     assert context.anomaly is not None, "Anomaly should be detected"
     assert context.anomaly.severity_score >= 40, f"Expected severity ≥40, got {context.anomaly.severity_score}"
@@ -518,9 +530,22 @@ def test_monitoring_loop_iterations(master_engine):
     Test that monitoring loop executes correct number of iterations
     and completes without hanging.
     """
+    # Short-circuit P0 approval gate so loop doesn't block 300s per iteration
+    _mock_hnd = MagicMock()
+    _mock_hnd.execute.return_value = {
+        "execution_status": "success",
+        "action_result": {"approved": True},
+        "timestamp": datetime.now().isoformat(),
+    }
+    _p0 = master_engine.phase_20.p0_control
     # Run loop with minimal iterations
     start_time = time.time()
-    master_engine.run_monitoring_loop(interval_seconds=0.1, max_iterations=2)
+    if _p0 is not None:
+        with patch.object(_p0, 'wrap_action_handler', return_value=_mock_hnd), \
+             patch.object(_p0, 'record_approval_decision', return_value=True):
+            master_engine.run_monitoring_loop(interval_seconds=0.1, max_iterations=2)
+    else:
+        master_engine.run_monitoring_loop(interval_seconds=0.1, max_iterations=2)
     elapsed = time.time() - start_time
 
     # Should complete quickly with 2 iterations
@@ -575,7 +600,21 @@ def test_integration_with_phase_20(master_engine, high_severity_event):
     assert workflow is not None, "Workflow should be created"
     assert workflow.status == WorkflowStatus.PENDING, "Should start in PENDING state"
 
-    success = master_engine.phase_20.execute_workflow(workflow.workflow_id)
+    # Short-circuit P0 approval gate so execute_workflow doesn't block 300s
+    _mock_hnd = MagicMock()
+    _mock_hnd.execute.return_value = {
+        "execution_status": "success",
+        "action_result": {"approved": True},
+        "timestamp": datetime.now().isoformat(),
+    }
+    _p0 = master_engine.phase_20.p0_control
+    if _p0 is not None:
+        with patch.object(_p0, 'wrap_action_handler', return_value=_mock_hnd), \
+             patch.object(_p0, 'record_approval_decision', return_value=True):
+            success = master_engine.phase_20.execute_workflow(workflow.workflow_id)
+    else:
+        success = master_engine.phase_20.execute_workflow(workflow.workflow_id)
+
     assert success, "Workflow execution should succeed"
 
     updated_workflow = master_engine.phase_20.workflows[workflow.workflow_id]

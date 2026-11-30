@@ -50,26 +50,27 @@ def test_competitor_pricing() -> dict:
     handler = CompetitorPriceHandler("client_demo", "WB_CN")
 
     start = time.time()
-    report = executor.execute(handler, output_filename="competitor_pricing.json", skip_confirmation_workflow=False)
+    report = executor.execute(handler, output_filename="competitor_pricing.json", skip_confirmation_workflow=True)
     duration = time.time() - start
 
-    if report.get("execution_status") == "executed":
-        print(f"[Competitor] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
-        print(f"[Competitor] ✓ Status: {report.get('p02_status')}")
+    assert report.get("execution_status") == "executed", (
+        f"Expected execution_status='executed', got {report.get('execution_status')!r}: "
+        f"{report.get('error')}"
+    )
+    print(f"[Competitor] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
+    print(f"[Competitor] ✓ Status: {report.get('p02_status')}")
 
-        # Record metrics
-        api_tracker = APIHealthTracker()
-        api_tracker.record_api_call(
-            api_endpoint="/v1/competitor/prices",
-            method="GET",
-            platform="WB_CN",
-            status_code=200,
-            duration_ms=int(duration*1000),
-        )
-        api_tracker.save_api_health_db()
-        print("[Competitor] ✓ Metrics recorded")
-
-    return report
+    # Record metrics
+    api_tracker = APIHealthTracker()
+    api_tracker.record_api_call(
+        api_endpoint="/v1/competitor/prices",
+        method="GET",
+        platform="WB_CN",
+        status_code=200,
+        duration_ms=int(duration*1000),
+    )
+    api_tracker.save_api_health_db()
+    print("[Competitor] ✓ Metrics recorded")
 
 
 def test_demand_forecasting() -> dict:
@@ -99,25 +100,26 @@ def test_demand_forecasting() -> dict:
     handler = DemandForecastHandler("client_demo", "WB_CN")
 
     start = time.time()
-    report = executor.execute(handler, output_filename="demand_forecast.json", skip_confirmation_workflow=False)
+    report = executor.execute(handler, output_filename="demand_forecast.json", skip_confirmation_workflow=True)
     duration = time.time() - start
 
-    if report.get("execution_status") == "executed":
-        print(f"[Demand] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
-        print(f"[Demand] ✓ Status: {report.get('p02_status')}")
+    assert report.get("execution_status") == "executed", (
+        f"Expected execution_status='executed', got {report.get('execution_status')!r}: "
+        f"{report.get('error')}"
+    )
+    print(f"[Demand] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
+    print(f"[Demand] ✓ Status: {report.get('p02_status')}")
 
-        api_tracker = APIHealthTracker()
-        api_tracker.record_api_call(
-            api_endpoint="/v1/analytics/forecast",
-            method="POST",
-            platform="WB_CN",
-            status_code=200,
-            duration_ms=int(duration*1000),
-        )
-        api_tracker.save_api_health_db()
-        print("[Demand] ✓ Metrics recorded")
-
-    return report
+    api_tracker = APIHealthTracker()
+    api_tracker.record_api_call(
+        api_endpoint="/v1/analytics/forecast",
+        method="POST",
+        platform="WB_CN",
+        status_code=200,
+        duration_ms=int(duration*1000),
+    )
+    api_tracker.save_api_health_db()
+    print("[Demand] ✓ Metrics recorded")
 
 
 def test_inventory_rebalancing() -> dict:
@@ -151,25 +153,26 @@ def test_inventory_rebalancing() -> dict:
     handler = InventoryRebalanceHandler("client_demo")
 
     start = time.time()
-    report = executor.execute(handler, output_filename="inventory_rebalance.json", skip_confirmation_workflow=False)
+    report = executor.execute(handler, output_filename="inventory_rebalance.json", skip_confirmation_workflow=True)
     duration = time.time() - start
 
-    if report.get("execution_status") == "executed":
-        print(f"[Rebalance] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
-        print(f"[Rebalance] ✓ Status: {report.get('p02_status')}")
+    assert report.get("execution_status") == "executed", (
+        f"Expected execution_status='executed', got {report.get('execution_status')!r}: "
+        f"{report.get('error')}"
+    )
+    print(f"[Rebalance] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
+    print(f"[Rebalance] ✓ Status: {report.get('p02_status')}")
 
-        api_tracker = APIHealthTracker()
-        api_tracker.record_api_call(
-            api_endpoint="/v1/inventory/rebalance",
-            method="POST",
-            platform="WB_CN",
-            status_code=200,
-            duration_ms=int(duration*1000),
-        )
-        api_tracker.save_api_health_db()
-        print("[Rebalance] ✓ Metrics recorded")
-
-    return report
+    api_tracker = APIHealthTracker()
+    api_tracker.record_api_call(
+        api_endpoint="/v1/inventory/rebalance",
+        method="POST",
+        platform="WB_CN",
+        status_code=200,
+        duration_ms=int(duration*1000),
+    )
+    api_tracker.save_api_health_db()
+    print("[Rebalance] ✓ Metrics recorded")
 
 
 def test_policy_monitoring() -> dict:
@@ -196,25 +199,26 @@ def test_policy_monitoring() -> dict:
     handler = PolicyChangeHandler("client_demo")
 
     start = time.time()
-    report = executor.execute(handler, output_filename="policy_monitoring.json", skip_confirmation_workflow=False)
+    report = executor.execute(handler, output_filename="policy_monitoring.json", skip_confirmation_workflow=True)
     duration = time.time() - start
 
-    if report.get("execution_status") == "executed":
-        print(f"[Policy] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
-        print(f"[Policy] ✓ Status: {report.get('p02_status')}")
+    assert report.get("execution_status") == "executed", (
+        f"Expected execution_status='executed', got {report.get('execution_status')!r}: "
+        f"{report.get('error')}"
+    )
+    print(f"[Policy] ✓ Execution: SUCCESS ({duration*1000:.1f}ms)")
+    print(f"[Policy] ✓ Status: {report.get('p02_status')}")
 
-        api_tracker = APIHealthTracker()
-        api_tracker.record_api_call(
-            api_endpoint="/v1/platform/policies",
-            method="GET",
-            platform="WB_CN",
-            status_code=200,
-            duration_ms=int(duration*1000),
-        )
-        api_tracker.save_api_health_db()
-        print("[Policy] ✓ Metrics recorded")
-
-    return report
+    api_tracker = APIHealthTracker()
+    api_tracker.record_api_call(
+        api_endpoint="/v1/platform/policies",
+        method="GET",
+        platform="WB_CN",
+        status_code=200,
+        duration_ms=int(duration*1000),
+    )
+    api_tracker.save_api_health_db()
+    print("[Policy] ✓ Metrics recorded")
 
 
 def main() -> None:

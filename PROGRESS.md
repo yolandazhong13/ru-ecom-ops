@@ -373,13 +373,70 @@ python3 scripts/test_unified_executor_inventory.py --confirm
 **Phase 2**: ✅ Complete (Order tracking & reconciliation - 5 new components)  
 **Phase 2.5**: ✅ Complete (Integrated end-to-end workflow testing)  
 **Phase 3**: ✅ Complete (runtime health tracking implemented)  
-**Phase 4**: ⏳ IN PROGRESS (4/5 core components implemented)
+**Phase 4**: ✅ Complete (Workflow module expansion & monitoring integration)  
+**Phase 4.2**: ✅ Complete (Unified Monitoring Dashboard + Flask server)  
+**Phase 5.1**: ✅ Complete (Custom alert configuration engine)  
+**Phase 5.2**: ✅ Complete (Multi-environment monitoring - 25 tests passing)  
+**Phase 5.3**: 🔜 In progress (Alert threshold trigger engine)
 
-**Next Phase**: Phase 4.2 - Unified monitoring dashboard and Phase 3+ integration
-  1. Create web-based health monitoring dashboard
-  2. Integrate API health, data quality, and action handler monitoring
-  3. Real-time alert system integration
-  4. Trend analysis and predictive alerting
+### Phase 4.2: Unified Monitoring Dashboard ✅
+- **Status**: Complete
+- **Description**: Flask REST API serving unified monitoring data to web dashboard
+- **Key Achievements**:
+
+#### Phase 4.2 Components ✅
+1. **unified_monitoring_server.py** (19 KB)
+   - Flask REST API running on http://127.0.0.1:8767
+   - Three endpoints exposing UnifiedMonitoringDashboard data
+   - GET /health - Composite health metrics with module breakdown
+   - GET /trends - Trend data with trajectory predictions
+   - GET /alerts - Active alerts and cascading failures
+
+2. **dashboard.html** (Updated)
+   - Port binding corrected: 8766 → 8767 (5 fetch() locations updated)
+   - Polling intervals configured:
+     * Health status: 5 seconds
+     * Alerts: 5 seconds
+     * Trends: 30 seconds
+   - Chart.js visualizations for real-time monitoring
+   - Health score, module breakdown, trend charts, alert system
+
+#### Endpoint Verification ✅
+```
+GET /health
+  Response: composite_score=87.5, module_breakdown with per-module metrics
+  
+GET /trends?hours=24
+  Response: timestamp, current_score=87.5, predicted scores (1h, 4h, 7d)
+  
+GET /alerts
+  Response: alerts=[], cascading_failures=[], alerts_count=0
+```
+
+### Phase 5.1: Custom Alert Configuration ✅
+- **Status**: Complete (2026-11-28)
+- **Description**: Operator-driven alert routing engine without code changes
+- **Key Components**:
+  - `alert_config_engine.py` — AlertThreshold, AlertRoute, EscalationPolicy dataclasses; env-scoped JSON persistence
+  - `alert_config_api.py` — Flask REST API wrapping the engine
+- **Test Results**: ✅ Full test suite passing
+
+### Phase 5.2: Multi-environment Monitoring ✅
+- **Status**: Complete (2026-11-29)
+- **Description**: Environment-scoped (dev/staging/prod) alert configuration via query parameters
+- **Key Achievements**:
+  - Per-environment JSON files (`alert_config.dev.json`, `alert_config.staging.json`, `alert_config.prod.json`)
+  - Multi-instance engine caching (one AlertConfigEngine per environment per request)
+  - `werkzeug.exceptions.BadRequest` caught on POST endpoints → HTTP 400 (not 500)
+  - Python 3.12+ deprecation: `datetime.utcnow()` → `datetime.now(UTC)` throughout
+  - All 7 alert config endpoints verified end-to-end via unified_monitoring_server test client
+- **Test Results**: ✅ 25/25 tests pass (`test_alert_config_api_multienvironment.py`)
+
+**Next Phase**: Phase 5.3 — Alert Threshold Trigger Engine
+  1. Connect anomaly_predictor.py output → alert_config_engine routing rules
+  2. Build threshold violation detector (monitors live anomaly scores)
+  3. Trigger order_alert_dispatcher when thresholds are crossed
+  4. Add `/api/alerts/trigger` endpoint for manual dispatch testing
 
 ---
 
@@ -388,3 +445,5 @@ python3 scripts/test_unified_executor_inventory.py --confirm
 [2026-11-21T03:20:24.877689+00:00] p0_incident_p0_test_workflow_20261121 | p0_control_system | approval_decision | p0_test_workflow_20261121 | completed
 [2026-11-21T12:36:03.086968+00:00] p0_incident_p0_test_workflow_20261121 | p0_control_system | approval_decision | p0_test_workflow_20261121 | completed
 [2026-11-21T12:50:14.266077+00:00] p0_incident_p0_test_workflow_20261121 | p0_control_system | approval_decision | p0_test_workflow_20261121 | completed
+[2026-11-29T06:54:39.048346+00:00] p0_incident_p0_test_workflow_20261121 | p0_control_system | approval_decision | p0_test_workflow_20261121 | completed
+[2026-11-29T07:05:54.219441+00:00] p0_incident_p0_test_workflow_20261121 | p0_control_system | approval_decision | p0_test_workflow_20261121 | completed

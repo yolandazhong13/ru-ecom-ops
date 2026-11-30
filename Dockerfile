@@ -54,4 +54,4 @@ USER appuser
 EXPOSE ${PORT}
 
 # Run application
-CMD ["python", "-u", "scripts/phase_orchestrator.py"]
+CMD ["python", "-u", "scripts/web_server.py"]
