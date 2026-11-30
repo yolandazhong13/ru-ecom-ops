@@ -36,9 +36,24 @@ SESSION_TOKEN = secrets.token_urlsafe(24)
 _ORDER_DB_CANDIDATES = [
     ROOT / "data" / "orders.db",
     Path.home() / "AI任務" / "ru-ecom-ops" / "data" / "orders.db",
+    Path.home() / "AI任务" / "ru-ecom-ops" / "data" / "orders.db",
     Path(__file__).resolve().parents[3] / "AI任務" / "ru-ecom-ops" / "data" / "orders.db",
 ]
 ORDER_DB: Path | None = next((p for p in _ORDER_DB_CANDIDATES if p.exists()), None)
+
+# Runtime status files — runner may live in the sibling simplified-Chinese repo
+_RUNTIME_ROOTS = [
+    ROOT / "data" / "ops_control" / "runtime",
+    Path.home() / "AI任务" / "ru-ecom-ops" / "data" / "ops_control" / "runtime",
+    Path.home() / "AI任務" / "ru-ecom-ops" / "data" / "ops_control" / "runtime",
+]
+
+def _runtime(name: str) -> Path:
+    """Return the most-recently-modified runtime JSON across candidate roots."""
+    candidates = [(r / name) for r in _RUNTIME_ROOTS if (r / name).exists()]
+    if not candidates:
+        return ROOT / "data" / "ops_control" / "runtime" / name  # non-existent fallback
+    return max(candidates, key=lambda p: p.stat().st_mtime)
 
 # In-memory state for module and schedule management
 module_state = {}  # {module_id: {"enabled": bool, "config": dict}}
@@ -135,8 +150,8 @@ def overview() -> dict[str, Any]:
         "evidence": {"present": evidence_present, "total": evidence_total},
         "latest_review": latest_review(),
         "runtime": {
-            "buyer_watch": load_json(ROOT / "data" / "ops_control" / "runtime" / "buyer_watch.json", {"status": "unknown"}),
-            "order_tracker": load_json(ROOT / "data" / "ops_control" / "runtime" / "order_tracker.json", {"status": "unknown"}),
+            "buyer_watch": load_json(_runtime("buyer_watch.json"), {"status": "unknown"}),
+            "order_tracker": load_json(_runtime("order_tracker.json"), {"status": "unknown"}),
         },
         "write_controls": load_json(REGISTRY, {}).get("write_controls", []),
         "orders": order_summary(),
