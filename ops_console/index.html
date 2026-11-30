@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>俄语电商运营控制台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">RU</span><span>运营控制台</span></div>
+      <nav aria-label="主导航">
+        <button class="nav-item active" data-view="overview">总览</button>
+        <button class="nav-item" data-view="reviews">待审核</button>
+        <button class="nav-item" data-view="orders">订单对账</button>
+        <button class="nav-item" data-view="modules">流程模块</button>
+        <button class="nav-item" data-view="workflows">工作流</button>
+        <button class="nav-item" data-view="schedule">运行计划</button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="status-dot"></span>
+        <span>本机受控模式</span>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">经营总览</h1>
+          <p id="page-subtitle">证据、任务和执行状态</p>
+        </div>
+        <div class="top-actions">
+          <span id="clock" class="clock"></span>
+          <button id="refresh" class="button secondary">刷新</button>
+        </div>
+      </header>
+
+      <section id="overview-view" class="view active">
+        <div id="kpis" class="kpi-grid"></div>
+        <div class="section-heading"><h2>需要处理</h2><span id="action-count" class="count"></span></div>
+        <div id="action-table" class="table-wrap"></div>
+        <div class="two-column">
+          <section class="panel">
+            <div class="panel-head"><h2>流程健康</h2><span id="module-summary"></span></div>
+            <div id="module-health"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>自动化边界</h2></div>
+            <div id="guards" class="guard-list"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="reviews-view" class="view">
+        <div class="section-heading">
+          <div><h2>审核队列</h2><p>内容审核与执行确认分离</p></div>
+          <span id="review-count" class="count"></span>
+        </div>
+        <div id="review-list" class="review-list"></div>
+      </section>
+
+      <section id="orders-view" class="view">
+        <div class="section-heading">
+          <div><h2>订单对账</h2><p>订单追踪、平台核对与异常标记</p></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="orders-platform-filter" class="button secondary" style="padding:4px 8px">
+              <option value="">全部平台</option>
+              <option value="ozon_ru">Ozon RU</option>
+              <option value="wb">WB</option>
+              <option value="ozon_cn">Ozon CN</option>
+              <option value="WB_CN">WB_CN</option>
+            </select>
+            <select id="orders-status-filter" class="button secondary" style="padding:4px 8px">
+              <option value="">全部状态</option>
+              <option value="matched">已匹配</option>
+              <option value="flagged">差异/缺失</option>
+              <option value="pending">待对账</option>
+            </select>
+          </div>
+        </div>
+        <div id="orders-kpis" class="kpi-grid" style="margin-bottom:20px"></div>
+        <div id="orders-table" class="table-wrap"></div>
+      </section>
+
+      <section id="modules-view" class="view">
+        <div class="section-heading"><div><h2>流程模块</h2><p>状态以本地证据文件为准</p></div></div>
+        <div id="module-table" class="table-wrap"></div>
+      </section>
+
+      <section id="workflows-view" class="view">
+        <div class="section-heading"><div><h2>工作流管理</h2><p>启用/禁用流程模块与配置参数</p></div></div>
+        <div id="workflow-table" class="table-wrap"></div>
+      </section>
+
+      <section id="schedule-view" class="view">
+        <div class="section-heading"><div><h2>运行计划</h2><p>时间口径：Asia/Shanghai</p></div></div>
+        <div id="schedule-table" class="table-wrap"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <h2>确认推送</h2>
+      <p>将调用店铺 API，且执行后不可通过控制台撤回。</p>
+      <label for="confirm-input">输入“确认推送”</label>
+      <input id="confirm-input" autocomplete="off">
+      <div class="dialog-actions">
+        <button value="cancel" class="button secondary">取消</button>
+        <button id="confirm-submit" value="confirm" class="button danger">确认执行</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="module-config-dialog">
+    <form method="dialog">
+      <h2>配置流程模块</h2>
+      <p>模块：<span id="config-module-name" class="mono"></span></p>
+      <label for="config-params-input">JSON 参数</label>
+      <textarea id="config-params-input" placeholder="{}" style="min-height:120px; min-width:400px; font-family:monospace;"></textarea>
+      <div class="dialog-actions">
+        <button value="cancel" class="button secondary">取消</button>
+        <button value="save" class="button">保存配置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="schedule-dialog">
+    <form method="dialog">
+      <h2>编辑排期任务</h2>
+      <label for="schedule-name-input">任务名称</label>
+      <input id="schedule-name-input" placeholder="任务名称">
+      <label for="schedule-cadence-input">频率</label>
+      <input id="schedule-cadence-input" placeholder="daily, weekly, monthly">
+      <label for="schedule-mode-input">运行内容</label>
+      <input id="schedule-mode-input" placeholder="sync_reviews, publish_responses">
+      <label for="schedule-guard-input">闸门</label>
+      <input id="schedule-guard-input" placeholder="manual_review, evidence_complete">
+      <div class="dialog-actions">
+        <button value="cancel" class="button secondary">取消</button>
+        <button value="save" class="button">保存更新</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

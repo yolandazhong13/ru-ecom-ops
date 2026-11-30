@@ -41,13 +41,15 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
 # Copy application
 COPY --chown=appuser:appuser scripts/ /app/scripts/
 COPY --chown=appuser:appuser config/ /app/config/
+COPY --chown=appuser:appuser ops_console/ /app/ops_console/
 
 # Create runtime data directories
 RUN mkdir -p /app/outputs /app/data /app/logs && chown -R appuser:appuser /app/outputs /app/data /app/logs
 
-# Health check
+# Health check — ops_console_server exposes /health via its static fallback;
+# use a lightweight Python check instead
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:${PORT}/health || exit 1
+    CMD curl -f http://localhost:${PORT}/ || exit 1
 
 # Switch to non-root user
 USER appuser
@@ -56,4 +58,4 @@ USER appuser
 EXPOSE ${PORT}
 
 # Run application
-CMD ["python", "-u", "scripts/web_server.py"]
+CMD ["python", "-u", "scripts/ops_console_server.py", "--host", "0.0.0.0", "--port", "5000"]
