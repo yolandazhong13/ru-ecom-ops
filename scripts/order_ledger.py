@@ -181,6 +181,7 @@ class OrderLedger:
         self.stats = OrderLedgerStats()
         self.db = DatabaseLayer(db_path)  # Initialize database layer
         self._load_from_json()
+        self._load_from_db()  # DB overwrites JSON for any entry already persisted
 
     def _load_from_json(self) -> None:
         """Load existing order ledger from JSON if available."""
@@ -194,6 +195,51 @@ class OrderLedger:
                     self._recalculate_stats()
             except Exception as e:
                 print(f"[OrderLedger] Failed to load JSON: {e}")
+
+    def _load_from_db(self) -> None:
+        """Hydrate in-memory entries dict from SQLite database.
+
+        Called after _load_from_json() so that the database (which is always
+        written on every add/update) overrides any stale JSON snapshot for
+        entries that share the same ledger_entry_id.
+        """
+        try:
+            rows = self.db.get_all_orders()
+            loaded = 0
+            for row in rows:
+                try:
+                    # Build base dict from flat DB columns first, then overlay
+                    # any extra fields stored in the JSON 'data' blob.
+                    base: dict[str, Any] = {
+                        "order_id": row["order_id"],
+                        "platform": row["platform"],
+                        "shop_id": row["shop_id"],
+                        "total_amount": float(row.get("total_amount") or 0.0),
+                        "currency": row.get("currency") or "RUB",
+                        "state_machine_state": row.get("state_machine_state") or "",
+                        "reconciliation_status": row.get("reconciliation_status") or "pending",
+                        "matched_on_platform": bool(row.get("matched_on_platform")),
+                        "payment_confirmed": bool(row.get("payment_confirmed")),
+                        "delivered": bool(row.get("delivered")),
+                        "created_at": row.get("created_at") or "",
+                        "last_updated": row.get("updated_at") or "",
+                        # order_date required by OrderLedgerEntry; fall back to created_at
+                        "order_date": row.get("order_date") or row.get("created_at") or "",
+                        # ledger_entry_id mirrors the DB primary key
+                        "ledger_entry_id": row.get("id") or "",
+                    }
+                    extra = json.loads(row.get("data") or "{}")
+                    base.update({k: v for k, v in extra.items() if k not in base})
+                    entry = self._dict_to_entry(base)
+                    self.entries[entry.ledger_entry_id] = entry
+                    loaded += 1
+                except Exception as e:
+                    print(f"[OrderLedger] Skipping malformed DB row: {e}")
+            if loaded:
+                self._recalculate_stats()
+                print(f"[OrderLedger] Loaded {loaded} entries from database")
+        except Exception as e:
+            print(f"[OrderLedger] Failed to load from database: {e}")
 
     def _dict_to_entry(self, entry_dict: dict[str, Any]) -> OrderLedgerEntry:
         """Convert dict to OrderLedgerEntry."""
@@ -631,9 +677,12 @@ class OrderLedger:
         if date_str is None:
             date_str = datetime.now(timezone.utc).date().isoformat()
 
-        # Parse date
+        # Parse date — accept both "YYYY-MM-DD" and full ISO timestamps.
+        # Always attach UTC timezone so comparisons with tz-aware order_dates work.
         try:
             target_date = datetime.fromisoformat(date_str)
+            if target_date.tzinfo is None:
+                target_date = target_date.replace(tzinfo=timezone.utc)
         except Exception:
             return {}
 
