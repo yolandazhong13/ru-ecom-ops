@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+.env
+*.pyc
+
+# Keep environment configs (they're tracked intentionally)
+!.env.dev
+!.env.staging
+!.env.production
+
+# Outputs (runtime-generated, not source)
+outputs/
+
+# Logs
+logs/
+*.log
+
+# Data (SQLite etc.)
+data/*.db
+data/*.sqlite
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+*.xml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Docker
+.docker/
+
+# Helm dependency charts
+helm/charts/
+
+# Local scripts
+/tmp/

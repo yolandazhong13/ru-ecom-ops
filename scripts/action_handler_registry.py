@@ -169,19 +169,59 @@ class ActionHandlerRegistry:
 
     def register(
         self,
-        action_key: str,
-        handler_class: Type[ActionHandler],
+        action_key: str | None = None,
+        handler_class: Type[ActionHandler] | None = None,
         metadata: dict[str, Any] | None = None,
+        *,
+        action_type: str | None = None,
+        platform: str | None = None,
+        description: str | None = None,
+        **extra_meta: Any,
     ) -> None:
         """Register a handler with the registry.
 
+        Accepts two calling styles:
+
+        New style (positional action_key):
+            registry.register("inventory_replenishment@WB_CN", MyHandler, {...})
+
+        Legacy style (keyword action_type + platform):
+            registry.register(
+                action_type="listing_update",
+                platform="Ozon RU",
+                handler_class=MyHandler,
+                description="...",
+                requires_api=True,
+            )
+
         Args:
-            action_key: Key in format "action_type@platform"
-            handler_class: ActionHandler class to register
-            metadata: Optional metadata about the handler
+            action_key: Key in format "action_type@platform" (new style).
+            handler_class: ActionHandler class to register.
+            metadata: Optional metadata dict (new style).
+            action_type: Action type name (legacy style).
+            platform: Platform name (legacy style).
+            description: Description string (legacy style).
+            **extra_meta: Any extra keyword metadata (legacy style).
         """
+        # Build action_key from action_type + platform when not provided directly
+        if action_key is None:
+            if action_type is None or platform is None:
+                raise ValueError("Provide either action_key, or both action_type and platform")
+            action_key = f"{action_type}@{platform}"
+
         if not isinstance(action_key, str) or "@" not in action_key:
             raise ValueError(f"Invalid action_key format: {action_key} (must be 'action_type@platform')")
+
+        if handler_class is None:
+            raise ValueError("handler_class is required")
+
+        # Merge legacy keyword metadata into the metadata dict
+        if description or extra_meta:
+            merged = metadata or {}
+            if description:
+                merged = {"description": description, **merged}
+            merged.update(extra_meta)
+            metadata = merged
 
         self._registry[action_key] = handler_class
         self._handler_metadata[action_key] = metadata or {}
@@ -310,6 +350,19 @@ def get_registry() -> ActionHandlerRegistry:
     if _registry is None:
         _registry = ActionHandlerRegistry()
     return _registry
+
+
+# Legacy aliases kept for backward compatibility with older test code.
+# Prefer get_registry() for new code.
+HANDLER_REGISTRY: ActionHandlerRegistry = get_registry()
+
+
+def get_action_handler(action_key: str):
+    """Return the handler class registered under action_key, or None.
+
+    Alias for get_registry().get_handler(action_key).
+    """
+    return get_registry().get_handler(action_key)
 
 
 if __name__ == "__main__":

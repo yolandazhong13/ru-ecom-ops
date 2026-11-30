@@ -312,3 +312,19 @@ staging:
   alertRules:
     highErrorRate:
       threshold: 0.075  # Slightly relaxed to 7.5% in staging
+
+# Application
+app:
+  enabled: true
+  replicaCount: 3
+  image:
+    repository: ghcr.io/yolandazhong13/ru-ecom-ops
+    tag: latest
+    pullPolicy: Always
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi

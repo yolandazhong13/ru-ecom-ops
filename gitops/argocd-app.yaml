@@ -1,0 +1,61 @@
+---
+# ArgoCD Application — staging (auto-sync from develop branch)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ru-ecom-ops-staging
+  namespace: argocd
+  labels:
+    app: ru-ecom-ops
+    environment: staging
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/yolandazhong13/ru-ecom-ops
+    targetRevision: develop
+    path: k8s
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ru-ecom-ops
+
+  syncPolicy:
+    automated:
+      prune: true       # Remove resources no longer in git
+      selfHeal: true    # Revert manual changes in the cluster
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+
+---
+# ArgoCD Application — production (manual sync from main branch)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ru-ecom-ops-production
+  namespace: argocd
+  labels:
+    app: ru-ecom-ops
+    environment: production
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/yolandazhong13/ru-ecom-ops
+    targetRevision: main
+    path: k8s
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ru-ecom-ops
+
+  syncPolicy:
+    # No automated sync for production — trigger manually or via CI
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -1,0 +1,52 @@
+{{- if .Values.app.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ru-ecom-ops.fullname" . }}-app
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "ru-ecom-ops.labels" . | nindent 4 }}
+    component: app
+spec:
+  replicas: {{ .Values.app.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "ru-ecom-ops.selectorLabels" . | nindent 6 }}
+      component: app
+  template:
+    metadata:
+      labels:
+        {{- include "ru-ecom-ops.selectorLabels" . | nindent 8 }}
+        component: app
+    spec:
+      serviceAccountName: {{ include "ru-ecom-ops.fullname" . }}-app
+      imagePullSecrets:
+        - name: ghcr-secret
+      containers:
+        - name: app
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "ru-ecom-ops.fullname" . }}-config
+            - secretRef:
+                name: {{ include "ru-ecom-ops.fullname" . }}-secrets
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}
+{{- end }}

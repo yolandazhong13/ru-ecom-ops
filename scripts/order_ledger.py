@@ -23,10 +23,12 @@ import hashlib
 
 from order_state_machine import OrderState, OrderStateContext, OrderStateMachine
 from wb_ozon_api_adapter import PlatformOrderData, PlatformType
+from database_layer import DatabaseLayer
 
 ROOT = Path(__file__).resolve().parents[1]
 ORDER_LEDGER_JSON = ROOT / "outputs" / "order_ledger.json"
 ORDER_LEDGER_CSV = ROOT / "data" / "orders_ledger.csv"
+ORDER_DATABASE = ROOT / "data" / "orders.db"
 
 
 class ReconciliationStatus(str, Enum):
@@ -163,17 +165,21 @@ class OrderLedger:
         self,
         json_path: Path = ORDER_LEDGER_JSON,
         csv_path: Path = ORDER_LEDGER_CSV,
+        db_path: Path = ORDER_DATABASE,
     ):
         """Initialize order ledger.
 
         Args:
             json_path: Path to JSON ledger file
             csv_path: Path to CSV ledger file
+            db_path: Path to SQLite database file
         """
         self.json_path = json_path
         self.csv_path = csv_path
+        self.db_path = db_path
         self.entries: dict[str, OrderLedgerEntry] = {}  # Keyed by ledger_entry_id
         self.stats = OrderLedgerStats()
+        self.db = DatabaseLayer(db_path)  # Initialize database layer
         self._load_from_json()
 
     def _load_from_json(self) -> None:
@@ -215,8 +221,12 @@ class OrderLedger:
             entry_id = order_data.ledger_entry_id
             is_new = entry_id not in self.entries
 
-            # Update entry
+            # Update entry in memory
             self.entries[entry_id] = order_data
+
+            # Persist to database (INSERT OR REPLACE pattern for idempotent upserts)
+            self.db.save_order(order_data.to_dict())
+
             self._recalculate_stats()
 
             status = "added" if is_new else "updated"
@@ -263,7 +273,16 @@ class OrderLedger:
         Returns:
             List of matching OrderLedgerEntry
         """
-        return [e for e in self.entries.values() if e.order_id == order_id]
+        rows = self.db.get_all_orders()
+        result = []
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if entry_dict.get('order_id') == order_id:
+                    result.append(self._dict_to_entry(entry_dict))
+            except Exception:
+                continue
+        return result
 
     def query_by_platform_and_order_id(
         self,
@@ -279,9 +298,14 @@ class OrderLedger:
         Returns:
             OrderLedgerEntry if found, None otherwise
         """
-        for entry in self.entries.values():
-            if entry.platform == platform and entry.order_id == order_id:
-                return entry
+        rows = self.db.get_all_orders()
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if entry_dict.get('platform') == platform and entry_dict.get('order_id') == order_id:
+                    return self._dict_to_entry(entry_dict)
+            except Exception:
+                continue
         return None
 
     def query_by_shop_id(self, shop_id: str) -> List[OrderLedgerEntry]:
@@ -293,7 +317,16 @@ class OrderLedger:
         Returns:
             List of matching OrderLedgerEntry
         """
-        return [e for e in self.entries.values() if e.shop_id == shop_id]
+        rows = self.db.get_all_orders()
+        result = []
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if entry_dict.get('shop_id') == shop_id:
+                    result.append(self._dict_to_entry(entry_dict))
+            except Exception:
+                continue
+        return result
 
     def query_by_date_range(
         self,
@@ -315,14 +348,16 @@ class OrderLedger:
         except Exception:
             return []
 
+        rows = self.db.get_all_orders()
         result = []
-        for entry in self.entries.values():
+        for row in rows:
             try:
+                entry_dict = json.loads(row['data'])
                 order_dt = datetime.fromisoformat(
-                    entry.order_date.replace("Z", "+00:00")
+                    entry_dict.get('order_date', '').replace("Z", "+00:00")
                 )
                 if start_dt <= order_dt <= end_dt:
-                    result.append(entry)
+                    result.append(self._dict_to_entry(entry_dict))
             except Exception:
                 continue
 
@@ -338,10 +373,16 @@ class OrderLedger:
             List of matching OrderLedgerEntry
         """
         state_value = state.value
-        return [
-            e for e in self.entries.values()
-            if e.state_machine_state == state_value
-        ]
+        rows = self.db.get_all_orders()
+        result = []
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if entry_dict.get('state_machine_state') == state_value:
+                    result.append(self._dict_to_entry(entry_dict))
+            except Exception:
+                continue
+        return result
 
     def get_unmatched_orders(self) -> List[OrderLedgerEntry]:
         """Get orders not yet matched on platform.
@@ -349,10 +390,16 @@ class OrderLedger:
         Returns:
             List of OrderLedgerEntry with matched_on_platform=False
         """
-        return [
-            e for e in self.entries.values()
-            if not e.matched_on_platform
-        ]
+        rows = self.db.get_all_orders()
+        result = []
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if not entry_dict.get('matched_on_platform', False):
+                    result.append(self._dict_to_entry(entry_dict))
+            except Exception:
+                continue
+        return result
 
     def get_missing_orders(self) -> List[OrderLedgerEntry]:
         """Get orders flagged as missing on platform.
@@ -360,7 +407,16 @@ class OrderLedger:
         Returns:
             List of OrderLedgerEntry with missing_flag=True
         """
-        return [e for e in self.entries.values() if e.missing_flag]
+        rows = self.db.get_all_orders()
+        result = []
+        for row in rows:
+            try:
+                entry_dict = json.loads(row['data'])
+                if entry_dict.get('missing_flag', False):
+                    result.append(self._dict_to_entry(entry_dict))
+            except Exception:
+                continue
+        return result
 
     def mark_as_matched(self, entry_id: str) -> bool:
         """Mark order as matched on platform.
@@ -372,9 +428,18 @@ class OrderLedger:
             True if marked successfully
         """
         if entry_id in self.entries:
+            now = datetime.now(timezone.utc).isoformat()
             self.entries[entry_id].matched_on_platform = True
             self.entries[entry_id].reconciliation_status = ReconciliationStatus.MATCHED
-            self.entries[entry_id].last_updated = datetime.now(timezone.utc).isoformat()
+            self.entries[entry_id].last_updated = now
+            # Persist updated state to database
+            self.db.save_order(self.entries[entry_id].to_dict())
+            # Record audit trail
+            self.db.save_audit_event(entry_id, {
+                "event_type": "MARKED_MATCHED",
+                "timestamp": now,
+                "reconciliation_status": "MATCHED",
+            })
             self._recalculate_stats()
             return True
         return False
@@ -389,9 +454,18 @@ class OrderLedger:
             True if marked successfully
         """
         if entry_id in self.entries:
+            now = datetime.now(timezone.utc).isoformat()
             self.entries[entry_id].missing_flag = True
             self.entries[entry_id].reconciliation_status = ReconciliationStatus.FLAGGED
-            self.entries[entry_id].last_updated = datetime.now(timezone.utc).isoformat()
+            self.entries[entry_id].last_updated = now
+            # Persist updated state to database
+            self.db.save_order(self.entries[entry_id].to_dict())
+            # Record audit trail
+            self.db.save_audit_event(entry_id, {
+                "event_type": "MARKED_MISSING",
+                "timestamp": now,
+                "reconciliation_status": "FLAGGED",
+            })
             self._recalculate_stats()
             return True
         return False

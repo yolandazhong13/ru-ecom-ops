@@ -518,7 +518,7 @@
         // Fetch composite health data from backend
         async function fetchCompositeHealth() {
             try {
-                const response = await fetch('http://127.0.0.1:8766/health');
+                const response = await fetch('http://127.0.0.1:8767/health');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -567,7 +567,7 @@
         // Fetch trend data and update chart
         async function fetchTrends() {
             try {
-                const response = await fetch('http://127.0.0.1:8766/trends');
+                const response = await fetch('http://127.0.0.1:8767/trends');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -681,7 +681,7 @@
         // Fetch and display alerts
         async function fetchAlerts() {
             try {
-                const response = await fetch('http://127.0.0.1:8766/alerts');
+                const response = await fetch('http://127.0.0.1:8767/alerts');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -780,7 +780,7 @@
         // Fetch and display handlers
         async function loadHandlers() {
             try {
-                const response = await fetch('http://127.0.0.1:8766/handlers');
+                const response = await fetch('http://127.0.0.1:8767/handlers');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -932,7 +932,7 @@
         // Fetch health status from /health/status endpoint
         async function fetchHealthStatus() {
             try {
-                const response = await fetch('http://127.0.0.1:8766/health/status');
+                const response = await fetch('http://127.0.0.1:8767/health/status');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }

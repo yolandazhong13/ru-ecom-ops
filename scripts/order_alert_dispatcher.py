@@ -30,6 +30,7 @@ from order_anomaly_detector import (
 )
 from order_state_machine import SeverityLevel, AnomalyType
 from feishu_integration import FeishuIntegration, FeishuAlertFormatter
+from alert_config_engine import AlertConfigEngine
 
 
 @dataclass
@@ -81,10 +82,14 @@ class OrderAlertDispatcher:
         """
         self.feishu = FeishuIntegration(feishu_webhook_url)
         self.detector = OrderAnomalyDetector()
+        self.config_engine = AlertConfigEngine()
         self.dispatch_result = None
 
     def dispatch_alerts(self) -> DispatchResult:
         """Detect anomalies and dispatch alerts.
+
+        Integrates with AlertConfigEngine to load routing configuration.
+        Falls back to hardcoded behavior if configuration unavailable.
 
         Returns:
             DispatchResult with dispatch logs
@@ -115,9 +120,38 @@ class OrderAlertDispatcher:
             if a.severity == SeverityLevel.P2_DAILY
         ]
 
+        # Load routing configuration for each severity (with fallback)
+        p0_route = None
+        p1_route = None
+        p2_route = None
+
+        try:
+            # Get platform from first anomaly of each severity for routing lookup
+            if p0_anomalies:
+                platform = p0_anomalies[0].platform
+                p0_route = self.config_engine.get_route("order_tracker", platform, "P0")
+                if p0_route:
+                    print(f"[AlertDispatcher] Loaded P0 route for {platform}: {p0_route.channel}")
+
+            if p1_anomalies:
+                platform = p1_anomalies[0].platform
+                p1_route = self.config_engine.get_route("order_tracker", platform, "P1")
+                if p1_route:
+                    print(f"[AlertDispatcher] Loaded P1 route for {platform}: {p1_route.channel}")
+
+            if p2_anomalies:
+                platform = p2_anomalies[0].platform
+                p2_route = self.config_engine.get_route("order_tracker", platform, "P2")
+                if p2_route:
+                    print(f"[AlertDispatcher] Loaded P2 route for {platform}: {p2_route.channel}")
+
+        except Exception as e:
+            print(f"[AlertDispatcher] ⚠ Error loading routes from config engine: {e}")
+            print(f"[AlertDispatcher] Falling back to hardcoded routing behavior")
+
         # Dispatch P0 alerts (immediate)
         if p0_anomalies:
-            success = self._dispatch_critical_alerts(p0_anomalies, result)
+            success = self._dispatch_critical_alerts(p0_anomalies, result, p0_route)
             if success:
                 result.alerts_dispatched += 1
             else:
@@ -125,7 +159,7 @@ class OrderAlertDispatcher:
 
         # Dispatch P1 alerts (hourly batch)
         if p1_anomalies:
-            success = self._dispatch_warning_alerts(p1_anomalies, result)
+            success = self._dispatch_warning_alerts(p1_anomalies, result, p1_route)
             if success:
                 result.alerts_dispatched += 1
             else:
@@ -133,7 +167,7 @@ class OrderAlertDispatcher:
 
         # Dispatch P2 alerts (daily batch)
         if p2_anomalies:
-            success = self._dispatch_info_alerts(p2_anomalies, result)
+            success = self._dispatch_info_alerts(p2_anomalies, result, p2_route)
             if success:
                 result.alerts_dispatched += 1
             else:
@@ -146,12 +180,17 @@ class OrderAlertDispatcher:
         self,
         anomalies: List[AnomalyRecord],
         result: DispatchResult,
+        route: Optional[Any] = None,
     ) -> bool:
         """Dispatch P0 (critical) alerts for each anomaly.
+
+        Uses AlertRoute configuration when provided. Falls back to hardcoded
+        behavior (send to 'ops-critical' channel) if no route configured.
 
         Args:
             anomalies: List of P0 anomalies
             result: DispatchResult to update
+            route: Optional AlertRoute configuration from config engine
 
         Returns:
             True if dispatched successfully
@@ -171,6 +210,18 @@ class OrderAlertDispatcher:
                     **anomaly.metadata,
                 }
 
+                # Use route configuration if available, otherwise fall back to hardcoded
+                if route:
+                    # Use configured channel
+                    context["routing_channel"] = route.channel
+                    context["routing_strategy"] = route.strategy.value
+
+                    # Apply escalation settings if configured
+                    if route.escalation_enabled:
+                        context["escalation_enabled"] = True
+                        context["escalation_channel"] = route.escalation_channel
+                        context["escalation_delay_seconds"] = route.escalation_delay_seconds
+
                 success = self.feishu.send_critical_alert(
                     title=title,
                     description=description,
@@ -188,7 +239,8 @@ class OrderAlertDispatcher:
                 result.dispatch_logs.append(log)
 
                 if success:
-                    print(f"[AlertDispatcher] ✓ Critical alert sent for {anomaly.order_id}")
+                    channel = route.channel if route else "ops-critical"
+                    print(f"[AlertDispatcher] ✓ Critical alert sent for {anomaly.order_id} → {channel}")
                 else:
                     print(f"[AlertDispatcher] ✗ Failed to send critical alert for {anomaly.order_id}")
 
@@ -210,25 +262,207 @@ class OrderAlertDispatcher:
         self,
         anomalies: List[AnomalyRecord],
         result: DispatchResult,
+        route: Optional[Any] = None,
     ) -> bool:
         """Dispatch P1 (warning) alerts in batch.
+
+        Uses AlertRoute configuration to determine batching strategy:
+        - BATCHED_BY_SHOP: Group by shop_id (or custom batch_key)
+        - BATCHED_BY_TYPE: Group by anomaly_type
+        - INDIVIDUAL: Send per-anomaly alert
+        - DAILY_SUMMARY: Send single summary
+        - SUPPRESSED: Skip dispatch
+
+        Falls back to BATCHED_BY_SHOP if no route configured.
 
         Args:
             anomalies: List of P1 anomalies
             result: DispatchResult to update
+            route: Optional AlertRoute configuration from config engine
 
         Returns:
             True if dispatched successfully
         """
         try:
-            # Group by shop for context
+            # Determine routing strategy
+            strategy = None
+            channel = "ops-warnings"
+            batch_key = "shop_id"
+            batch_timeout_seconds = 300
+            batch_size_trigger = 10
+
+            if route:
+                from alert_config_engine import RoutingStrategy
+                strategy = route.strategy
+                channel = route.channel
+                batch_key = route.batch_key or "shop_id"
+                batch_timeout_seconds = route.batch_timeout_seconds
+                batch_size_trigger = route.batch_size_trigger
+            else:
+                from alert_config_engine import RoutingStrategy
+                strategy = RoutingStrategy.BATCHED_BY_SHOP
+
+            # Handle SUPPRESSED strategy
+            if strategy.value == "suppressed":
+                print(f"[AlertDispatcher] ⊘ P1 alerts suppressed by configuration")
+                log = AlertDispatchLog(
+                    alert_type="warning",
+                    severity=SeverityLevel.P1_HOURLY.value,
+                    recipient_count=0,
+                    anomalies_included=len(anomalies),
+                    success=True,
+                )
+                result.dispatch_logs.append(log)
+                result.alerts_skipped += len(anomalies)
+                return True
+
+            # Handle INDIVIDUAL strategy
+            if strategy.value == "individual":
+                for anomaly in anomalies:
+                    title = f"Order Anomaly: {anomaly.order_id}"
+                    description = anomaly.description
+                    context = {
+                        "shop_id": anomaly.shop_id,
+                        "order_id": anomaly.order_id,
+                        "anomaly_type": anomaly.anomaly_type.value,
+                        "platform": anomaly.platform,
+                    }
+
+                    success = self.feishu.send_warning_alert(
+                        title=title,
+                        description=description,
+                        component="order_tracker",
+                        context=context,
+                    )
+
+                    log = AlertDispatchLog(
+                        alert_type="warning",
+                        severity=SeverityLevel.P1_HOURLY.value,
+                        recipient_count=1,
+                        anomalies_included=1,
+                        success=success,
+                    )
+                    result.dispatch_logs.append(log)
+
+                    if success:
+                        print(f"[AlertDispatcher] ✓ Warning alert sent for {anomaly.order_id} → {channel}")
+                    else:
+                        print(f"[AlertDispatcher] ✗ Failed to send warning alert for {anomaly.order_id}")
+
+                return len([l for l in result.dispatch_logs if l.success and l.severity == SeverityLevel.P1_HOURLY.value]) > 0
+
+            # Handle DAILY_SUMMARY strategy
+            if strategy.value == "daily_summary":
+                title = "Daily Warning Summary"
+                description = f"{len(anomalies)} warning-level anomalies detected\n"
+                description += "\n".join([
+                    f"  • {a.order_id}: {a.anomaly_type.value}"
+                    for a in anomalies[:10]
+                ])
+                if len(anomalies) > 10:
+                    description += f"\n  ... and {len(anomalies) - 10} more"
+
+                context = {
+                    "anomaly_count": len(anomalies),
+                    "anomaly_types": list(set(a.anomaly_type.value for a in anomalies)),
+                    "affected_shops": len(set(a.shop_id for a in anomalies)),
+                    "affected_platforms": list(set(a.platform for a in anomalies)),
+                }
+
+                success = self.feishu.send_warning_alert(
+                    title=title,
+                    description=description,
+                    component="order_tracker",
+                    context=context,
+                )
+
+                log = AlertDispatchLog(
+                    alert_type="warning",
+                    severity=SeverityLevel.P1_HOURLY.value,
+                    recipient_count=1,
+                    anomalies_included=len(anomalies),
+                    success=success,
+                )
+                result.dispatch_logs.append(log)
+
+                if success:
+                    print(f"[AlertDispatcher] ✓ Warning summary sent ({len(anomalies)} anomalies) → {channel}")
+                else:
+                    print(f"[AlertDispatcher] ✗ Failed to send warning summary")
+
+                return success
+
+            # Handle BATCHED_BY_SHOP (default) or BATCHED_BY_TYPE
+            if strategy.value in ["batched_by_shop", "batched_by_type"]:
+                # Determine grouping key
+                if strategy.value == "batched_by_shop":
+                    grouping_key = lambda a: a.shop_id
+                    group_label = "shop"
+                elif strategy.value == "batched_by_type":
+                    grouping_key = lambda a: a.anomaly_type.value
+                    group_label = "type"
+                else:
+                    grouping_key = lambda a: a.shop_id
+                    group_label = "shop"
+
+                # Group anomalies
+                by_group = {}
+                for anomaly in anomalies:
+                    key = grouping_key(anomaly)
+                    if key not in by_group:
+                        by_group[key] = []
+                    by_group[key].append(anomaly)
+
+                # Send batch alerts
+                for group_key, group_anomalies in by_group.items():
+                    title = f"Order Anomalies Detected: {group_label}={group_key}"
+                    description = f"{len(group_anomalies)} warning-level anomalies detected\n"
+                    description += "\n".join([
+                        f"  • {a.order_id}: {a.anomaly_type.value}"
+                        for a in group_anomalies[:5]
+                    ])
+                    if len(group_anomalies) > 5:
+                        description += f"\n  ... and {len(group_anomalies) - 5} more"
+
+                    context = {
+                        group_label: group_key,
+                        "anomaly_count": len(group_anomalies),
+                        "anomaly_types": list(set(a.anomaly_type.value for a in group_anomalies)),
+                        "batch_timeout_seconds": batch_timeout_seconds,
+                        "batch_size_trigger": batch_size_trigger,
+                    }
+
+                    success = self.feishu.send_warning_alert(
+                        title=title,
+                        description=description,
+                        component="order_tracker",
+                        context=context,
+                    )
+
+                    log = AlertDispatchLog(
+                        alert_type="warning",
+                        severity=SeverityLevel.P1_HOURLY.value,
+                        recipient_count=1,
+                        anomalies_included=len(group_anomalies),
+                        success=success,
+                    )
+                    result.dispatch_logs.append(log)
+
+                    if success:
+                        print(f"[AlertDispatcher] ✓ Warning alert sent for {group_label}={group_key} ({len(group_anomalies)} anomalies) → {channel}")
+                    else:
+                        print(f"[AlertDispatcher] ✗ Failed to send warning alert for {group_label}={group_key}")
+
+                return len([l for l in result.dispatch_logs if l.success and l.severity == SeverityLevel.P1_HOURLY.value]) > 0
+
+            # Fallback if unknown strategy
+            print(f"[AlertDispatcher] ⚠ Unknown routing strategy: {strategy}, falling back to BATCHED_BY_SHOP")
             by_shop = {}
             for anomaly in anomalies:
                 if anomaly.shop_id not in by_shop:
                     by_shop[anomaly.shop_id] = []
                 by_shop[anomaly.shop_id].append(anomaly)
 
-            # Send per-shop batch alerts
             for shop_id, shop_anomalies in by_shop.items():
                 title = f"Order Anomalies Detected: {shop_id}"
                 description = f"{len(shop_anomalies)} warning-level anomalies detected\n"
@@ -286,17 +520,198 @@ class OrderAlertDispatcher:
         self,
         anomalies: List[AnomalyRecord],
         result: DispatchResult,
+        route: Optional[Any] = None,
     ) -> bool:
-        """Dispatch P2 (info) alerts in daily summary.
+        """Dispatch P2 (info) alerts in daily summary or per-anomaly.
+
+        Uses AlertRoute configuration to determine dispatch strategy:
+        - DAILY_SUMMARY: Single daily summary (default for P2)
+        - BATCHED_BY_SHOP: Group by shop
+        - BATCHED_BY_TYPE: Group by anomaly category
+        - INDIVIDUAL: Send per-anomaly alert
+        - SUPPRESSED: Skip dispatch
+
+        Falls back to DAILY_SUMMARY if no route configured.
 
         Args:
             anomalies: List of P2 anomalies
             result: DispatchResult to update
+            route: Optional AlertRoute configuration from config engine
 
         Returns:
             True if dispatched successfully
         """
         try:
+            # Handle empty anomalies list
+            if not anomalies:
+                return False
+
+            # Determine routing strategy
+            strategy = None
+            channel = "analytics"
+            suppress_duplicates = True
+            suppress_window_seconds = 300
+
+            if route:
+                from alert_config_engine import RoutingStrategy
+                strategy = route.strategy
+                channel = route.channel
+                suppress_duplicates = route.suppress_duplicates
+                suppress_window_seconds = route.suppress_window_seconds
+            else:
+                from alert_config_engine import RoutingStrategy
+                strategy = RoutingStrategy.DAILY_SUMMARY
+
+            # Handle SUPPRESSED strategy
+            if strategy.value == "suppressed":
+                print(f"[AlertDispatcher] ⊘ P2 alerts suppressed by configuration")
+                log = AlertDispatchLog(
+                    alert_type="info",
+                    severity=SeverityLevel.P2_DAILY.value,
+                    recipient_count=0,
+                    anomalies_included=len(anomalies),
+                    success=True,
+                )
+                result.dispatch_logs.append(log)
+                result.alerts_skipped += len(anomalies)
+                return True
+
+            # Handle INDIVIDUAL strategy
+            if strategy.value == "individual":
+                for anomaly in anomalies:
+                    title = f"Info Alert: {anomaly.order_id}"
+                    description = anomaly.description
+                    context = {
+                        "shop_id": anomaly.shop_id,
+                        "order_id": anomaly.order_id,
+                        "category": anomaly.category.value,
+                        "platform": anomaly.platform,
+                        "suppress_duplicates": suppress_duplicates,
+                        "suppress_window_seconds": suppress_window_seconds,
+                    }
+
+                    success = self.feishu.send_info_alert(
+                        title=title,
+                        description=description,
+                        component="order_tracker",
+                        context=context,
+                    )
+
+                    log = AlertDispatchLog(
+                        alert_type="info",
+                        severity=SeverityLevel.P2_DAILY.value,
+                        recipient_count=1,
+                        anomalies_included=1,
+                        success=success,
+                    )
+                    result.dispatch_logs.append(log)
+
+                    if success:
+                        print(f"[AlertDispatcher] ✓ Info alert sent for {anomaly.order_id} → {channel}")
+                    else:
+                        print(f"[AlertDispatcher] ✗ Failed to send info alert for {anomaly.order_id}")
+
+                return len([l for l in result.dispatch_logs if l.success and l.severity == SeverityLevel.P2_DAILY.value]) > 0
+
+            # Handle BATCHED_BY_SHOP strategy
+            if strategy.value == "batched_by_shop":
+                by_shop = {}
+                for anomaly in anomalies:
+                    if anomaly.shop_id not in by_shop:
+                        by_shop[anomaly.shop_id] = []
+                    by_shop[anomaly.shop_id].append(anomaly)
+
+                for shop_id, shop_anomalies in by_shop.items():
+                    title = f"Daily Info Summary: {shop_id}"
+                    description = f"{len(shop_anomalies)} info-level anomalies detected\n"
+                    description += "\n".join([
+                        f"  • {a.order_id}: {a.category.value}"
+                        for a in shop_anomalies[:5]
+                    ])
+                    if len(shop_anomalies) > 5:
+                        description += f"\n  ... and {len(shop_anomalies) - 5} more"
+
+                    context = {
+                        "shop_id": shop_id,
+                        "anomaly_count": len(shop_anomalies),
+                        "affected_platforms": list(set(a.platform for a in shop_anomalies)),
+                        "suppress_duplicates": suppress_duplicates,
+                    }
+
+                    success = self.feishu.send_info_alert(
+                        title=title,
+                        description=description,
+                        component="order_tracker",
+                        context=context,
+                    )
+
+                    log = AlertDispatchLog(
+                        alert_type="info",
+                        severity=SeverityLevel.P2_DAILY.value,
+                        recipient_count=1,
+                        anomalies_included=len(shop_anomalies),
+                        success=success,
+                    )
+                    result.dispatch_logs.append(log)
+
+                    if success:
+                        print(f"[AlertDispatcher] ✓ Info summary sent for shop={shop_id} ({len(shop_anomalies)} anomalies) → {channel}")
+                    else:
+                        print(f"[AlertDispatcher] ✗ Failed to send info summary for shop={shop_id}")
+
+                return len([l for l in result.dispatch_logs if l.success and l.severity == SeverityLevel.P2_DAILY.value]) > 0
+
+            # Handle BATCHED_BY_TYPE strategy
+            if strategy.value == "batched_by_type":
+                by_type = {}
+                for anomaly in anomalies:
+                    key = anomaly.anomaly_type.value
+                    if key not in by_type:
+                        by_type[key] = []
+                    by_type[key].append(anomaly)
+
+                for anom_type, type_anomalies in by_type.items():
+                    title = f"Daily Info Summary: {anom_type}"
+                    description = f"{len(type_anomalies)} {anom_type} anomalies detected\n"
+                    description += "\n".join([
+                        f"  • {a.order_id}: {a.category.value}"
+                        for a in type_anomalies[:5]
+                    ])
+                    if len(type_anomalies) > 5:
+                        description += f"\n  ... and {len(type_anomalies) - 5} more"
+
+                    context = {
+                        "anomaly_type": anom_type,
+                        "anomaly_count": len(type_anomalies),
+                        "affected_shops": len(set(a.shop_id for a in type_anomalies)),
+                        "affected_platforms": list(set(a.platform for a in type_anomalies)),
+                        "suppress_duplicates": suppress_duplicates,
+                    }
+
+                    success = self.feishu.send_info_alert(
+                        title=title,
+                        description=description,
+                        component="order_tracker",
+                        context=context,
+                    )
+
+                    log = AlertDispatchLog(
+                        alert_type="info",
+                        severity=SeverityLevel.P2_DAILY.value,
+                        recipient_count=1,
+                        anomalies_included=len(type_anomalies),
+                        success=success,
+                    )
+                    result.dispatch_logs.append(log)
+
+                    if success:
+                        print(f"[AlertDispatcher] ✓ Info summary sent for type={anom_type} ({len(type_anomalies)} anomalies) → {channel}")
+                    else:
+                        print(f"[AlertDispatcher] ✗ Failed to send info summary for type={anom_type}")
+
+                return len([l for l in result.dispatch_logs if l.success and l.severity == SeverityLevel.P2_DAILY.value]) > 0
+
+            # Handle DAILY_SUMMARY (default) or unknown strategy
             title = "Daily Anomaly Summary"
             description = f"Daily anomaly report: {len(anomalies)} minor anomalies detected\n"
 
@@ -318,12 +733,15 @@ class OrderAlertDispatcher:
                 "category_breakdown": by_category,
                 "affected_shops": len(set(a.shop_id for a in anomalies)),
                 "affected_platforms": list(set(a.platform for a in anomalies)),
+                "suppress_duplicates": suppress_duplicates,
+                "suppress_window_seconds": suppress_window_seconds,
             }
 
             success = self.feishu.send_info_alert(
                 title=title,
                 description=description,
                 component="order_tracker",
+                context=context,
             )
 
             log = AlertDispatchLog(
@@ -336,7 +754,7 @@ class OrderAlertDispatcher:
             result.dispatch_logs.append(log)
 
             if success:
-                print(f"[AlertDispatcher] ✓ Info alert sent ({len(anomalies)} anomalies)")
+                print(f"[AlertDispatcher] ✓ Info alert sent ({len(anomalies)} anomalies) → {channel}")
             else:
                 print(f"[AlertDispatcher] ✗ Failed to send info alert")
 
