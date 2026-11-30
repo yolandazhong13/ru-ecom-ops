@@ -40,8 +40,10 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
 
 # Copy application
 COPY --chown=appuser:appuser scripts/ /app/scripts/
-COPY --chown=appuser:appuser outputs/ /app/outputs/
 COPY --chown=appuser:appuser config/ /app/config/
+
+# Create runtime data directories
+RUN mkdir -p /app/outputs /app/data /app/logs && chown -R appuser:appuser /app/outputs /app/data /app/logs
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
