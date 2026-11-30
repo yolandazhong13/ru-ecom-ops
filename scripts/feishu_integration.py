@@ -239,28 +239,58 @@ class FeishuIntegration:
     def __init__(self, webhook_url: Optional[str] = None):
         """Initialize Feishu integration.
 
+        Uses App ID + App Secret credentials from .env (preferred over webhook URL).
+        Reads FEISHU_APP_ID, FEISHU_APP_SECRET, FEISHU_DEFAULT_CHAT_ID from environment
+        or the project .env file.
+
         Args:
-            webhook_url: Feishu webhook URL
+            webhook_url: Ignored (kept for API compatibility); app credentials are used instead.
         """
-        self.webhook_url = webhook_url or self._load_webhook_url()
         self.formatter = FeishuAlertFormatter()
         self.sent_alerts: list[dict[str, Any]] = []
+        self._token: Optional[str] = None
+        self._token_expire: float = 0.0
+        self._load_env()
+
+    def _load_env(self) -> None:
+        """Load credentials from .env file into os.environ (non-destructive)."""
+        import os
+        env_path = ROOT / ".env"
+        if env_path.exists():
+            for raw in env_path.read_text(encoding="utf-8").splitlines():
+                raw = raw.strip()
+                if raw and not raw.startswith("#") and "=" in raw:
+                    k, _, v = raw.partition("=")
+                    os.environ.setdefault(k.strip(), v.strip())
+
+    def _get_token(self) -> Optional[str]:
+        """Return a valid tenant access token, refreshing if needed."""
+        import os, time, urllib.request
+        now = time.time()
+        if self._token and now < self._token_expire - 60:
+            return self._token
+        app_id = os.environ.get("FEISHU_APP_ID", "")
+        app_secret = os.environ.get("FEISHU_APP_SECRET", "")
+        if not app_id or not app_secret:
+            print("[Feishu] FEISHU_APP_ID / FEISHU_APP_SECRET not set")
+            return None
+        try:
+            req = urllib.request.Request(
+                "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+                data=json.dumps({"app_id": app_id, "app_secret": app_secret}).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.load(r)
+            self._token = d.get("tenant_access_token")
+            self._token_expire = now + d.get("expire", 7200)
+            return self._token
+        except Exception as exc:
+            print(f"[Feishu] token refresh failed: {exc}")
+            return None
 
     def _load_webhook_url(self) -> Optional[str]:
-        """Load webhook URL from config file or environment.
-
-        Returns:
-            Webhook URL if found, None otherwise
-        """
-        # Try config file first
-        if FEISHU_CONFIG.exists():
-            try:
-                config = json.loads(FEISHU_CONFIG.read_text(encoding="utf-8"))
-                return config.get("webhook_url")
-            except Exception:
-                pass
-
-        # Environment variables would be checked in production
+        """Legacy stub — no longer used."""
         return None
 
     def send_critical_alert(
@@ -326,7 +356,7 @@ class FeishuIntegration:
         return self._send_card(card, title)
 
     def _send_card(self, card: dict[str, Any], title: str) -> bool:
-        """Send card to Feishu webhook.
+        """Send interactive card to the configured chat via App credentials.
 
         Args:
             card: Feishu card dict
@@ -335,55 +365,47 @@ class FeishuIntegration:
         Returns:
             True if sent successfully
         """
-        if not self.webhook_url:
-            print(f"[Feishu] Webhook URL not configured, skipping send of: {title}")
+        import os, urllib.request, urllib.error
+        token = self._get_token()
+        if not token:
+            print(f"[Feishu] No valid token — skipping: {title}")
+            return False
+        chat_id = os.environ.get("FEISHU_DEFAULT_CHAT_ID", "")
+        if not chat_id:
+            print(f"[Feishu] FEISHU_DEFAULT_CHAT_ID not set — skipping: {title}")
+            return False
+        payload = {
+            "receive_id": chat_id,
+            "msg_type": card.get("msg_type", "interactive"),
+            "content": json.dumps(card.get("card", card)),
+        }
+        try:
+            req = urllib.request.Request(
+                "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id",
+                data=json.dumps(payload).encode(),
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.load(r)
+            if d.get("code") == 0:
+                self.sent_alerts.append({"title": title, "timestamp": datetime.now(timezone.utc).isoformat(), "sent": True})
+                print(f"[Feishu] Sent: {title}")
+                return True
+            print(f"[Feishu] API error {d.get('code')}: {d.get('msg','')[:120]}")
+            return False
+        except Exception as exc:
+            print(f"[Feishu] send failed: {exc}")
             return False
 
-        # In production, would use requests library
-        # response = requests.post(self.webhook_url, json=card)
-        # if response.status_code == 200:
-        #     self.sent_alerts.append({"title": title, "timestamp": ...})
-        #     return True
-        # return False
-
-        # For now, log the alert would be sent
-        self.sent_alerts.append({
-            "title": title,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "webhook_configured": True,
-        })
-        print(f"[Feishu] Would send alert: {title}")
-        return True
-
     def get_alert_log(self) -> list[dict[str, Any]]:
-        """Get log of sent alerts.
-
-        Returns:
-            List of sent alerts
-        """
+        """Get log of sent alerts."""
         return self.sent_alerts.copy()
 
     def save_webhook_config(self, webhook_url: str) -> bool:
-        """Save webhook URL to config file.
-
-        Args:
-            webhook_url: Feishu webhook URL
-
-        Returns:
-            True if saved successfully
-        """
-        try:
-            config = {"webhook_url": webhook_url, "configured_at": datetime.now(timezone.utc).isoformat()}
-            FEISHU_CONFIG.write_text(
-                json.dumps(config, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            self.webhook_url = webhook_url
-            print(f"[Feishu] Config saved to: {FEISHU_CONFIG}")
-            return True
-        except Exception as e:
-            print(f"[Feishu] Failed to save config: {e}")
-            return False
+        """Legacy stub — credentials are now read from .env."""
+        print("[Feishu] save_webhook_config is a no-op; use .env for credentials")
+        return True
 
 
 def main() -> None:
