@@ -166,7 +166,7 @@ jobs:
           curl -f http://localhost:5000/health || exit 1
 
       - name: Notify Slack (success)
-        if: success() && env.SLACK_WEBHOOK_URL != ''
+        if: success() && secrets.SLACK_WEBHOOK_URL_STAGING != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
@@ -176,7 +176,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_STAGING }}
 
       - name: Notify Slack (failure)
-        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        if: failure() && secrets.SLACK_WEBHOOK_URL_STAGING != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
@@ -285,7 +285,7 @@ jobs:
           curl -f http://localhost:5000/api/metrics || exit 1
 
       - name: Notify Slack (success)
-        if: success() && env.SLACK_WEBHOOK_URL != ''
+        if: success() && secrets.SLACK_WEBHOOK_URL_PRODUCTION != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
@@ -295,7 +295,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_PRODUCTION }}
 
       - name: Notify Slack (failure)
-        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        if: failure() && secrets.SLACK_WEBHOOK_URL_PRODUCTION != ''
         uses: 8398a7/action-slack@v3
         with:
           status: ${{ job.status }}
